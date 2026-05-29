@@ -9,4 +9,9 @@ cmd/sni/sni
 cmd/sni/sni.exe
 cmd/sni/rsrc_windows_386.syso
 cmd/sni/rsrc_windows_amd64.syso
+
+# C# example build output
+examples/csharp/bin/
+examples/csharp/obj/
+
 !**/.keep

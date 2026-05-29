@@ -43,6 +43,10 @@ func (d *Device) MultiReadMemory(
 	ctx context.Context,
 	reads ...devices.MemoryReadRequest,
 ) (mrsp []devices.MemoryReadResponse, err error) {
+	if d.usb2pMode {
+		return d.usb2pMultiReadMemory(ctx, reads...)
+	}
+
 	// VGETs can only be submitted for one Space at a time so keep track of possibly two VGETs if the Spaces are mixed
 	// in the `reads` slice:
 	chunks := [2][]vgetChunk{
@@ -144,6 +148,10 @@ func (d *Device) MultiWriteMemory(
 	ctx context.Context,
 	writes ...devices.MemoryWriteRequest,
 ) (mrsp []devices.MemoryWriteResponse, err error) {
+	if d.usb2pMode {
+		return d.usb2pMultiWriteMemory(ctx, writes...)
+	}
+
 	// VPUTs can only be submitted for one Space at a time so keep track of possibly two VPUTs if the Spaces are mixed
 	// in the `reads` slice:
 	chunks := [2][]vputChunk{

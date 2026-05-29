@@ -21,6 +21,9 @@ const (
 	OpSTREAM
 	OpTIME
 	OpRESPONSE
+	// OpCDC2P (16) requests the upgrade from USBA to USB2P framing for the rest
+	// of the session. See usb2p_upgrade.go.
+	OpCDC2P
 )
 
 type space uint8

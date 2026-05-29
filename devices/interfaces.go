@@ -106,3 +106,61 @@ type DeviceInfo interface {
 type DeviceNWA interface {
 	NWACommand(ctx context.Context, cmd string, args string, binaryArg []byte) (asciiReply []map[string]string, binaryReply []byte, err error)
 }
+
+// MemoryWatchRequest describes one memory range to watch for changes, plus
+// optional context reads captured with each trigger.
+type MemoryWatchRequest struct {
+	Address    AddressTuple
+	Size       uint16
+	IntervalMs uint16
+	Initial    bool
+	Contexts   []MemoryWatchContext
+}
+
+type MemoryWatchContext struct {
+	Address AddressTuple
+	Size    uint16
+}
+
+// MemoryWatchEvent is one device-pushed memory-change event delivered to the
+// stream. WatchIndex indexes into the request's watches slice. A pure
+// backpressure report (Coalesced/Dropped > 0 with empty Data) may also arrive.
+type MemoryWatchEvent struct {
+	WatchIndex int
+	Tick       uint64
+	Sequence   uint32
+	Data       []byte
+	Contexts   [][]byte
+	Coalesced  uint32
+	Dropped    uint32
+}
+
+// DeviceMemoryWatch is an optional capability: devices that can push
+// memory-change events (e.g. USB2P watches) implement it. WatchMemory registers
+// the watches and blocks, invoking deliver for each event until ctx is
+// cancelled, then removes exactly these watches.
+type DeviceMemoryWatch interface {
+	WatchMemory(ctx context.Context, deliver func(MemoryWatchEvent) error, watches ...MemoryWatchRequest) error
+}
+
+// RawFrameSink receives device frames and frame-level errors for one raw
+// session. Returning an error from either terminates the session.
+type RawFrameSink interface {
+	Frame(frame []byte) error
+	Error(message string) error
+}
+
+// DeviceRawFrame is an optional capability for devices that can multiplex raw
+// protocol frames (e.g. USB2P). RawFrame blocks for the stream's lifetime,
+// forwarding frames from incoming to the device and device frames to sink.
+// onOpen is invoked once with the protocol id and negotiated limits before any
+// frames flow. It returns when ctx is cancelled, incoming is closed, or a
+// sink/transport error occurs.
+type DeviceRawFrame interface {
+	RawFrame(
+		ctx context.Context,
+		onOpen func(protocol string, limits map[string]uint32) error,
+		incoming <-chan []byte,
+		sink RawFrameSink,
+	) error
+}

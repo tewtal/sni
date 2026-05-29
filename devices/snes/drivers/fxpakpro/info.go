@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sni/protos/sni"
+	"sni/protos/usb2p"
 )
 
 func (d *Device) FetchFields(ctx context.Context, fields ...sni.Field) (values []string, err error) {
@@ -38,6 +39,16 @@ func (d *Device) FetchFields(ctx context.Context, fields ...sni.Field) (values [
 }
 
 func (d *Device) info(ctx context.Context) (version, device, rom string, err error) {
+	if d.usb2pMode {
+		var in usb2p.Info
+		in, err = d.usb2pInfo(ctx)
+		if err != nil {
+			err = d.FatalError(err)
+			return
+		}
+		return in.Version, in.DeviceName, in.CurrentROM, nil
+	}
+
 	sb := make([]byte, 512)
 	sb[0], sb[1], sb[2], sb[3] = byte('U'), byte('S'), byte('B'), byte('A')
 	sb[4] = byte(OpINFO)

@@ -3,9 +3,14 @@ package fxpakpro
 import (
 	"context"
 	"fmt"
+	"sni/protos/usb2p"
 )
 
 func (d *Device) ResetSystem(ctx context.Context) (err error) {
+	if d.usb2pMode {
+		return d.usb2pControl(ctx, "reset", usb2p.ResetRequest)
+	}
+
 	sb := make([]byte, 512)
 	sb[0], sb[1], sb[2], sb[3] = byte('U'), byte('S'), byte('B'), byte('A')
 	sb[4] = byte(OpRESET)
@@ -44,6 +49,10 @@ func (d *Device) ResetSystem(ctx context.Context) (err error) {
 }
 
 func (d *Device) ResetToMenu(ctx context.Context) (err error) {
+	if d.usb2pMode {
+		return d.usb2pControl(ctx, "menu_reset", usb2p.MenuResetRequest)
+	}
+
 	sb := make([]byte, 512)
 	sb[0], sb[1], sb[2], sb[3] = byte('U'), byte('S'), byte('B'), byte('A')
 	sb[4] = byte(OpMENU_RESET)

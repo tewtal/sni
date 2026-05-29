@@ -1,6 +1,7 @@
 package fxpakpro
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"go.bug.st/serial"
 	"go.bug.st/serial/enumerator"
@@ -21,6 +23,10 @@ const (
 )
 
 var driver *Driver
+
+// disableUSB2P, when set via the fxpakpro_disable_usb2p config flag, keeps
+// connections on the legacy USBA protocol and skips the USB2P upgrade probe.
+var disableUSB2P bool
 
 var baudRates = []int{
 	921600, // first rate that works on Windows
@@ -75,6 +81,10 @@ var driverCapabilities = []sni.DeviceCapability{
 	sni.DeviceCapability_PutFile,
 	sni.DeviceCapability_GetFile,
 	sni.DeviceCapability_BootFile,
+	// Advertised at the driver level; only functional on connections that
+	// negotiated USB2P. The device returns Unimplemented otherwise.
+	sni.DeviceCapability_WatchMemory,
+	sni.DeviceCapability_RawFrame,
 }
 
 func (d *Driver) HasCapabilities(capabilities ...sni.DeviceCapability) (bool, error) {
@@ -201,13 +211,36 @@ func (d *Driver) openDevice(uri *url.URL) (device devices.Device, err error) {
 
 	dev := &Device{f: f}
 
-	// attempt to init the device:
-	if err = dev.Init(); err != nil {
-		if clerr := dev.Close(); clerr != nil {
-			log.Printf("%s: failed to close device: %v\n", driverName, clerr)
+	// Attempt to bring the connection up in USB2P mode first. The upgrade
+	// mutates the CDC stream one-way and may ACK on firmware that has no working
+	// USB2P responder, so on any USB2P negotiation failure we reopen the port
+	// for a clean legacy session rather than failing the device.
+	ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(time.Second*2))
+	usb2pActive := dev.initUSB2P(ctx)
+	cancel()
+
+	if !usb2pActive {
+		if !disableUSB2P {
+			// Reopen the port to discard the upgraded stream state and start
+			// legacy from a known-aligned, freshly DTR-toggled session.
+			if clerr := f.Close(); clerr != nil {
+				log.Printf("%s: failed to close port before legacy fallback: %v\n", driverName, clerr)
+			}
+			f, err = d.openPort(portName, baudRequest)
+			if err != nil {
+				return
+			}
+			dev = &Device{f: f}
 		}
-		dev = nil
-		return
+
+		// legacy init (INFO sanity check):
+		if err = dev.Init(); err != nil {
+			if clerr := dev.Close(); clerr != nil {
+				log.Printf("%s: failed to close device: %v\n", driverName, clerr)
+			}
+			dev = nil
+			return
+		}
 	}
 
 	device = dev
@@ -228,6 +261,11 @@ func DriverInit() {
 	if config.Config.GetBool("fxpakpro_disable") {
 		log.Printf("Disabling fxpakpro snes driver\n")
 		return
+	}
+
+	disableUSB2P = config.Config.GetBool("fxpakpro_disable_usb2p")
+	if disableUSB2P {
+		log.Printf("%s: USB2P protocol upgrade disabled by config\n", driverName)
 	}
 
 	if config.Config.GetBool("debug") {

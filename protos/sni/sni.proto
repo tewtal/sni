@@ -65,6 +65,29 @@ service DeviceNWA {
   rpc NWACommand(NWACommandRequest) returns (NWACommandResponse) {}
 }
 
+// DeviceMemoryWatch pushes memory-change events from the device (USB2P watches).
+service DeviceMemoryWatch {
+  // Register a set of memory watches and receive an event stream until the
+  // client cancels. On cancel/disconnect the server removes exactly these
+  // watches (and no others). Devices without WatchMemory capability return
+  // Unimplemented.
+  rpc WatchMemory(WatchMemoryRequest) returns (stream MemoryWatchEvent) {}
+}
+
+// DeviceRawFrame lets a client exchange raw, lower-level protocol frames (USB2P)
+// with the device, multiplexed by SNI alongside other clients. Only available on
+// devices that negotiated the framed protocol (e.g. a USB2P-upgraded FX Pak Pro).
+service DeviceRawFrame {
+  // Open a bidirectional raw frame channel. The first message must be an Open
+  // carrying the device uri. Thereafter the client streams request frames and
+  // receives response and event frames. SNI rewrites client transaction ids to
+  // its own namespace and reverses them on the way back, so ids are private to
+  // each client. Frames that would disrupt other clients sharing the device
+  // (e.g. stream resync, global watch-clear, cancelling another client's
+  // transaction) are rejected with an error message while the device is shared.
+  rpc OpenStream(stream RawFrameToDevice) returns (stream RawFrameFromDevice) {}
+}
+
 //////////////////////////////////////////////////////////////////////////////////////////////////
 // enums
 //////////////////////////////////////////////////////////////////////////////////////////////////
@@ -121,6 +144,12 @@ enum DeviceCapability {
   BootFile = 16;
 
   NWACommand = 20;
+
+  // device can push memory-change events (USB2P watches); see DeviceMemoryWatch
+  WatchMemory = 21;
+
+  // device supports raw lower-level frame passthrough; see DeviceRawFrame
+  RawFrame = 22;
 }
 
 // fields to query from DeviceInfo.FetchFields
@@ -422,4 +451,103 @@ message NWACommandResponse {
   string uri = 1;
   repeated NWAASCIIItem asciiReply = 2;
   optional bytes binaryReplay = 3;
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+// memory watch messages
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+// A single memory range to watch for changes. The optional context reads are
+// captured and reported alongside each trigger (e.g. read a frame counter when
+// a flag changes).
+message MemoryWatchSpec {
+  uint32        requestAddress = 1;
+  AddressSpace  requestAddressSpace = 2;
+  MemoryMapping requestMemoryMapping = 3;
+
+  // number of bytes to watch (device-limited, e.g. <= 64 for USB2P)
+  uint32 size = 4;
+  // poll interval hint in milliseconds (device clamps to its supported range;
+  // 0 = device default)
+  uint32 intervalMilliseconds = 5;
+  // emit an event immediately on registration with the current value
+  bool initial = 6;
+
+  // optional additional reads captured with each trigger
+  repeated MemoryWatchContext contexts = 7;
+}
+
+message MemoryWatchContext {
+  uint32        requestAddress = 1;
+  AddressSpace  requestAddressSpace = 2;
+  MemoryMapping requestMemoryMapping = 3;
+  uint32        size = 4;
+}
+
+message WatchMemoryRequest {
+  string uri = 1;
+  // the watches to register; their order defines watchIndex in events
+  repeated MemoryWatchSpec watches = 2;
+}
+
+// A device-pushed memory-change event.
+message MemoryWatchEvent {
+  // index into WatchMemoryRequest.watches that this event is for
+  uint32 watchIndex = 1;
+  // device tick/timestamp of the trigger
+  uint64 tick = 2;
+  // per-watch monotonically increasing event sequence number
+  uint32 sequence = 3;
+  // the watched range's new contents
+  bytes data = 4;
+  // captured context reads, in the order they were requested
+  repeated bytes contextData = 5;
+
+  // backpressure accounting (from device WATCH_DROPPED reports): events the
+  // device coalesced or dropped since the last delivered event
+  uint32 coalescedEvents = 6;
+  uint32 droppedEvents = 7;
+}
+
+//////////////////////////////////////////////////////////////////////////////////////////////////
+// raw frame messages
+//////////////////////////////////////////////////////////////////////////////////////////////////
+
+message RawFrameToDevice {
+  oneof message {
+    // must be the first message on the stream
+    RawFrameOpen open = 1;
+    // a complete, client-encoded protocol frame (e.g. a USB2P wire frame).
+    // SNI rewrites the embedded transaction id into its own namespace.
+    bytes frame = 2;
+  }
+}
+
+message RawFrameOpen {
+  string uri = 1;
+}
+
+message RawFrameFromDevice {
+  oneof message {
+    // acknowledges a successful Open; sent once before any frames
+    RawFrameOpened opened = 1;
+    // a complete protocol frame from the device (response or unsolicited event),
+    // with the transaction id rewritten back to the client's namespace
+    bytes frame = 2;
+    // a non-fatal error for the most recent client action (e.g. a rejected
+    // frame); the stream stays open
+    RawFrameError error = 3;
+  }
+}
+
+message RawFrameOpened {
+  // protocol identifier, e.g. "usb2p"
+  string protocol = 1;
+  // device-negotiated limits the client should honor, as opaque key/values
+  // (e.g. maxTxDatPayload, maxSegments, maxWatches)
+  map<string, uint32> limits = 2;
+}
+
+message RawFrameError {
+  string message = 1;
 }

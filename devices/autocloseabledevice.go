@@ -22,6 +22,8 @@ type AutoCloseableDevice interface {
 	DeviceFilesystem
 	DeviceInfo
 	DeviceNWA
+	DeviceMemoryWatch
+	DeviceRawFrame
 
 	URI() *url.URL
 	DeviceKey() string
@@ -371,6 +373,44 @@ func (a *autoCloseableDevice) BootFile(ctx context.Context, path string) (err er
 		err = fs.BootFile(ctx, path)
 		if a.logger != nil {
 			a.logger.Printf("BootFile(%#v) } -> (%#v)\n", path, err)
+		}
+		return
+	})
+	return
+}
+
+func (a *autoCloseableDevice) WatchMemory(ctx context.Context, deliver func(MemoryWatchEvent) error, watches ...MemoryWatchRequest) (err error) {
+	err = a.ensureOpened(ctx, func(ctx context.Context, device Device) (err error) {
+		w, ok := device.(DeviceMemoryWatch)
+		if !ok {
+			return WithCode(codes.Unimplemented, fmt.Errorf("DeviceMemoryWatch not implemented"))
+		}
+		if a.logger != nil {
+			a.logger.Printf("WatchMemory(%d watches) {\n", len(watches))
+		}
+		// Blocks for the stream's lifetime, holding the device open.
+		err = w.WatchMemory(ctx, deliver, watches...)
+		if a.logger != nil {
+			a.logger.Printf("WatchMemory(%d watches) } -> (%#v)\n", len(watches), err)
+		}
+		return
+	})
+	return
+}
+
+func (a *autoCloseableDevice) RawFrame(ctx context.Context, onOpen func(string, map[string]uint32) error, incoming <-chan []byte, sink RawFrameSink) (err error) {
+	err = a.ensureOpened(ctx, func(ctx context.Context, device Device) (err error) {
+		rf, ok := device.(DeviceRawFrame)
+		if !ok {
+			return WithCode(codes.Unimplemented, fmt.Errorf("DeviceRawFrame not implemented"))
+		}
+		if a.logger != nil {
+			a.logger.Printf("RawFrame() {\n")
+		}
+		// Blocks for the channel's lifetime, holding the device open.
+		err = rf.RawFrame(ctx, onOpen, incoming, sink)
+		if a.logger != nil {
+			a.logger.Printf("RawFrame() } -> (%#v)\n", err)
 		}
 		return
 	})
