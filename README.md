@@ -75,6 +75,9 @@ The following environment variables are defined:
 | SNI_EMUNW_HOSTS           | localhost:48879,...,localhost:48888  | nwa: comma-delimited list of host:port pairs to scan for nwa-enabled emulators                                                                          |
 | NWA_PORT_RANGE            | 48879                                | nwa: default starting port number for port range (0xbeef)                                                                                               |
 | NWA_DISABLE_OLD_RANGE     | 1                                    | nwa: set to 1 to disable deprecated port range 65400..65409                                                                                             |
+| SNI_PROXY_DISABLE         | 0                                    | proxy: set to 1 to disable the remote SNI proxy driver                                                                                                   |
+| SNI_PROXY_HOSTS           | (empty)                              | proxy: comma-delimited list of remote SNI gRPC host:port pairs (e.g. `mister.local:8191`) whose devices are re-exposed as local devices; empty disables   |
+| SNI_PROXY_DETECT_LOG      | 0                                    | proxy: set to 1 to enable logging of remote device detection                                                                                            |
 
 ### USB2SNES Compatibility
 

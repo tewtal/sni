@@ -63,6 +63,13 @@ var (
 		// We are not setting it here
 		"emunw_disable":    false,
 		"emunw_detect_log": false,
+
+		// proxy: re-expose devices from remote SNI instances as local devices.
+		// proxy_hosts is a comma-separated list of remote SNI gRPC host:port
+		// pairs (e.g. "mister.local:8191"); empty disables the driver.
+		"proxy_disable":    false,
+		"proxy_hosts":      "",
+		"proxy_detect_log": false,
 	}
 	nwaConfigs = map[string]any{
 		"nwa_port_range":        NwaDefaultPort,
